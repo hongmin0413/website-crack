@@ -3,7 +3,7 @@
  *
  * 使用方式：打開 https://ychung1998.github.io/minesweeper/，開 DevTools Console，
  * （可選）改下面 CONFIG 的難度，貼上整段執行。原理、演算法推導、已驗證勝率
- * 詳見 minesweeper/攻略.md 跟 .claude/minesweeper/notes.md。
+ * 詳見 minesweeper/攻略.md 跟 .agents/minesweeper/notes.md。
  *
  * 只有踩雷輸了才會自動重開下一局，一直重試到獲勝為止；獲勝就停下來並在
  * console 印出玩了幾局才贏。

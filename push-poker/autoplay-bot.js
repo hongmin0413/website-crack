@@ -239,7 +239,7 @@ window.pushPokerBot = (function () {
           const N = nums.filter((n) => !my.has(n)); // 這個拆法實際會移動的、我還沒有的牌
           const P = N.filter((n) => opp.has(n)); // 其中會把對手的牌推回起點的部分
           let score = N.reduce((s, c) => s + grabRarity[c], 0);
-          // 推回權重（0.35 / 1.5 倍）跟權重來源見 .claude/push-poker/notes.md，已用窮舉腳本驗證過
+          // 推回權重（0.35 / 1.5 倍）跟權重來源見 .agents/push-poker/notes.md，已用窮舉腳本驗證過
           score += P.length >= 2 ? 1.5 * P.reduce((s, c) => s + rarity[c], 0) : 0.35 * P.reduce((s, c) => s + rarity[c], 0);
 
           const myAfter = new Set([...my, ...N]);
