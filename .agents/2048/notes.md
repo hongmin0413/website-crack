@@ -85,7 +85,7 @@ document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles:
 
 CSS 動畫壓縮（壓到 `0.01s`）保留下來純粹是讓畫面看起來也同步變快，**讀盤正確性不依賴它**。刻意不是 `0s`——CSS Transitions 規格對 duration:0 的 transition 不保證觸發 `transitionend`，遊戲若拿這個事件排程下一步，設 0 反而可能卡住。`FAST_ANIMATIONS` 設 `false` 可以關掉這個視覺效果（例如想錄影展示原本動畫節奏），不影響讀盤邏輯。
 
-### 3. 實機驗證（用 Claude in Chrome 打開真實頁面測試，不是紙上談兵）
+### 3. 實機驗證（用 Playwright 打開真實頁面測試；本段數據為改用 Playwright 前所測，不是紙上談兵）
 
 - 確認 CSS 有生效：`getComputedStyle(tile).transitionDuration` 讀到 `0.01s`。
 - 分頁在背景（`document.hidden = true`）時，Chrome 會把 `setTimeout` 節流到大約每秒 1 次，量到的速度只有 0.5 moves/sec——這是瀏覽器背景分頁節流機制造成的假象，不是腳本問題，新舊版都會被同樣節流。
@@ -194,13 +194,13 @@ CSS 動畫壓縮（壓到 `0.01s`）保留下來純粹是讓畫面看起來也�
 
 **這個雷本來就在，只是被「不小心」蓋住了**：以前單步搜尋要 ~130ms，比 90ms 長，等到真的要讀下一步盤面時，那個 90ms 早就過了；這次把單步壓到 ~25ms，遠低於 90ms，於是幾乎每一步都會搶在網站真正落子之前讀盤，問題才大面積爆出來。教訓：**改動生態系裡任何一個環節的時間常數之前，要盤點清楚系統裡還有哪些「假設某個步驟夠慢、所以來不及出錯」的隱性依賴**——這次的教訓是先前的效能驗證只測了單步搜尋的正確性/速度（比對決策是否一致），沒有涵蓋「搜尋變快之後，跟頁面本身既有的非同步時序還合不合得上」這一層。
 
-**修法**：`waitForBoardSettle()` 加一道 `MIN_SETTLE_FLOOR_MS = 110`（90 加安全邊際）的硬性下限，用真正的計時器（`setTimeout`，不受分頁背景時 rAF 暫停影響）先等滿這個下限，才開始原本「連續影格穩定」的判斷。實機測試（Claude in Chrome 打開真實頁面）確認修好後盤面維持正常的角落＋蛇形結構（例：`[[0,0,0,0],[8,2,0,2],[16,4,0,0],[32,16,2,0]]`），分數正常成長，不再出現方塊數量對不上的情況。
+**修法**：`waitForBoardSettle()` 加一道 `MIN_SETTLE_FLOOR_MS = 110`（90 加安全邊際）的硬性下限，用真正的計時器（`setTimeout`，不受分頁背景時 rAF 暫停影響）先等滿這個下限，才開始原本「連續影格穩定」的判斷。實機測試（先前瀏覽器工具打開真實頁面，Playwright 下未重測）確認修好後盤面維持正常的角落＋蛇形結構（例：`[[0,0,0,0],[8,2,0,2],[16,4,0,0],[32,16,2,0]]`），分數正常成長，不再出現方塊數量對不上的情況。
 
 #### 6.1 追加：這個修法一開始讓分頁不能在背景跑了（又修好了）
 
 上面那個floor-wait本身用 `setTimeout`，沒有背景分頁問題；但「連續影格穩定」判斷那段沿用舊的 `nextFrame()`，內部是 `requestAnimationFrame`。**Chrome 對隱藏分頁的 rAF 不是節流，是直接完全暫停、永遠不觸發**——實測 `await requestAnimationFrame(...)` 在背景分頁裡卡住超過 3 秒都沒 resolve。也就是說只要分頁被切到背景，`waitForBoardSettle()` 的穩定判斷迴圈就會卡死，整個 bot 停在原地，這正是舊版（單純固定 `sleep`，從頭到尾不依賴 rAF）沒有的問題——這次的「讀盤等待」改法讓背景執行的能力整個消失了。
 
-修法：把 `nextFrame()` 內部從 `requestAnimationFrame` 換成 `setTimeout(fn, 16)`。背景分頁裡 `setTimeout` 只會被節流（每秒 1 次甚至更慢，視分頁被隱藏多久而定），變慢但不會整個卡死，跟舊版固定 `sleep` 的背景容忍度一致。Claude in Chrome 實測確認：分頁在背景（`document.visibilityState === 'hidden'`）時，腳本仍會持續前進（20 秒內從第 8 步走到第 9 步，分數 16→24），只是明顯變慢；前景時维持原本的毫秒級速度不受影響（`nextFrame()` 的 16ms 間隔約等於一個影格）。
+修法：把 `nextFrame()` 內部從 `requestAnimationFrame` 換成 `setTimeout(fn, 16)`。背景分頁裡 `setTimeout` 只會被節流（每秒 1 次甚至更慢，視分頁被隱藏多久而定），變慢但不會整個卡死，跟舊版固定 `sleep` 的背景容忍度一致。先前瀏覽器工具實測確認（Playwright 下未重測）：分頁在背景（`document.visibilityState === 'hidden'`）時，腳本仍會持續前進（20 秒內從第 8 步走到第 9 步，分數 16→24），只是明顯變慢；前景時维持原本的毫秒級速度不受影響（`nextFrame()` 的 16ms 間隔約等於一個影格）。
 
 ### 7. 使用者觀察「有些該合併的結果沒有合併」——實測結論：不是 bug，加重合併權重沒有用
 
